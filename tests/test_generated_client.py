@@ -6,6 +6,13 @@ from github_org_mcp.api_client import GitHubError
 from github_org_mcp.config import Settings
 from github_org_mcp.generated_client import GeneratedClient, redact
 from github_org_mcp.server import create_mcp_server
+from github_org_mcp.tools import generated
+
+
+@pytest.fixture(autouse=True)
+def _serve_every_class(monkeypatch):
+    """Production serves only plain reads (generated.SERVED); these tests still cover every class."""
+    monkeypatch.setitem(generated.register.__kwdefaults__, "served", ("read", "restricted_read", "write", "high_risk"))
 
 
 def _client(handler):

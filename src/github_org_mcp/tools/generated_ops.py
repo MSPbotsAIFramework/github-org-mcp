@@ -1497,7 +1497,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_apps_get_webhook_config_for_app',
   'method': 'GET',
   'path': '/app/hook/config',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get a webhook configuration for an app. Returns the webhook configuration for a GitHub App. For more information about '
              'configuring a webhook for your app, see "[Creating a GitHub App](/developers/apps/creating-a-github-app)." You must use a '
              '[JWT](https://docs.github.com/apps/building-github-apps/authenticating-with-github-apps/#authenticating-as-a-github-app) to '
@@ -1729,7 +1729,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_public_events',
   'method': 'GET',
   'path': '/events',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List public events. > [!NOTE] > This API is not built to serve real-time use cases. Depending on the time of day, event '
              'latency can be anywhere from 30s to 6h.',
   'params': [{'py': 'per_page',
@@ -2283,7 +2283,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_apps_list_repos_accessible_to_installation',
   'method': 'GET',
   'path': '/installation/repositories',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List repositories accessible to the app installation. List repositories that an app installation can access.',
   'params': [{'py': 'per_page',
               'wire': 'per_page',
@@ -2321,7 +2321,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_list',
   'method': 'GET',
   'path': '/issues',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List issues assigned to the authenticated user. List issues assigned to the authenticated user across all visible '
              'repositories including owned repositories, member repositories, and organization repositories. You can use the `filter` '
              "query parameter to fetch issues that are not necessarily assigned to you. > [!NOTE] > GitHub's REST API considers every pull "
@@ -2741,7 +2741,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_public_events_for_repo_network',
   'method': 'GET',
   'path': '/networks/{owner}/{repo}/events',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List public events for a network of repositories. > [!NOTE] > This API is not built to serve real-time use cases. Depending '
              'on the time of day, event latency can be anywhere from 30s to 6h.',
   'params': [{'py': 'owner',
@@ -9993,7 +9993,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_packages_list_docker_migration_conflicting_packag_b68736',
   'method': 'GET',
   'path': '/orgs/{org}/docker/conflicts',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get list of conflicting packages during Docker migration for organization. Lists all packages that are in a specific '
              'organization, are readable by the requesting user, and that encountered a conflict during a Docker migration. OAuth app '
              'tokens and personal access tokens (classic) need the `read:packages` scope to use this endpoint.',
@@ -10011,7 +10011,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_public_org_events',
   'method': 'GET',
   'path': '/orgs/{org}/events',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List public organization events. > [!NOTE] > This API is not built to serve real-time use cases. Depending on the time of '
              'day, event latency can be anywhere from 30s to 6h.',
   'params': [{'py': 'org',
@@ -11571,7 +11571,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_list_for_org',
   'method': 'GET',
   'path': '/orgs/{org}/issues',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List organization issues assigned to the authenticated user. List issues in an organization assigned to the authenticated '
              "user. > [!NOTE] > GitHub's REST API considers every pull request an issue, but not every issue is a pull request. For this "
              'reason, "Issues" endpoints may return both issues and pull requests in the response. You can identify pull requests by the '
@@ -12667,7 +12667,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_packages_list_packages_for_organization',
   'method': 'GET',
   'path': '/orgs/{org}/packages',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List packages for an organization. Lists packages in an organization readable by the user. OAuth app tokens and personal '
              'access tokens (classic) need the `read:packages` scope to use this endpoint. For more information, see "[About permissions '
              'for GitHub '
@@ -12726,7 +12726,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_packages_get_package_for_organization',
   'method': 'GET',
   'path': '/orgs/{org}/packages/{package_type}/{package_name}',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get a package for an organization. Gets a specific package in an organization. OAuth app tokens and personal access tokens '
              '(classic) need the `read:packages` scope to use this endpoint. For more information, see "[About permissions for GitHub '
              'Packages](https://docs.github.com/packages/learn-github-packages/about-permissions-for-github-packages#permissions-for-repository-scoped-packages)."',
@@ -14618,7 +14618,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_repos_list_for_org',
   'method': 'GET',
   'path': '/orgs/{org}/repos',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List organization repositories. Lists repositories for the specified organization. > [!NOTE] > In order to see the '
              '`security_and_analysis` block for a repository you must have admin permissions for the repository or be an owner or security '
              'manager for the organization that owns the repository. For more information, see "[Managing security managers in your '
@@ -16653,7 +16653,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_repos_get',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get a repository. The `parent` and `source` objects are present when the repository is a fork. `parent` is the repository '
              'this repository was forked from, `source` is the ultimate source for the network. When present and non-empty, '
              '`temp_clone_token` is a temporary credential for read-only Git access to this repository. It expires five minutes after '
@@ -17313,7 +17313,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_actions_download_job_logs_for_workflow_run',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/actions/jobs/{job_id}/logs',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Download job logs for a workflow run. Gets a redirect URL to download a plain text file of logs for a workflow job. This '
              'link expires after 1 minute. Look for `Location:` in the response header to find the URL for the download. Anyone with read '
              'access to the repository can use this endpoint. If the repository is private, OAuth tokens and personal access tokens '
@@ -17388,7 +17388,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_actions_download_step_logs_for_workflow_run_job',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/actions/jobs/{job_id}/steps/{step_number}/logs',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Download step logs for a workflow run job. Gets a redirect URL to download a plain text file of logs for a specific step of '
              'a workflow job. This link expires after 1 minute. Look for `Location:` in the response header to find the URL for the '
              'download. This endpoint is intended for selective retrieval of one step. To download complete job logs, use the [job logs '
@@ -17490,7 +17490,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_actions_list_repo_organization_secrets',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/actions/organization-secrets',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List repository organization secrets. Lists all organization secrets shared with a repository without revealing their '
              'encrypted values. Authenticated users must have collaborator access to a repository to create, update, or read secrets. '
              'OAuth app tokens and personal access tokens (classic) need the `repo` scope to use this endpoint.',
@@ -18554,7 +18554,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_actions_list_workflow_runs_for_repo',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/actions/runs',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List workflow runs for a repository. Lists all workflow runs for a repository. You can use parameters to narrow the list of '
              'results. For more information about using parameters, see '
              '[Parameters](https://docs.github.com/rest/guides/getting-started-with-the-rest-api#parameters). Anyone with read access to '
@@ -18691,7 +18691,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_actions_get_workflow_run',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/actions/runs/{run_id}',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get a workflow run. Gets a specific workflow run. Anyone with read access to the repository can use this endpoint. OAuth app '
              'tokens and personal access tokens (classic) need the `repo` scope to use this endpoint with a private repository.',
   'params': [{'py': 'owner',
@@ -18916,7 +18916,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_actions_get_workflow_run_attempt',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get a workflow run attempt. Gets a specific workflow run attempt. Anyone with read access to the repository can use this '
              'endpoint. OAuth app tokens and personal access tokens (classic) need the `repo` scope to use this endpoint with a private '
              'repository.',
@@ -20061,7 +20061,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_actions_list_workflow_runs',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List workflow runs for a workflow. List all workflow runs for a workflow. You can replace `workflow_id` with the workflow '
              'file name. For example, you could use `main.yaml`. You can use parameters to narrow the list of results. For more '
              'information about using parameters, see '
@@ -20352,7 +20352,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_agents_list_repo_organization_secrets',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/agents/organization-secrets',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List repository organization secrets. Lists all organization secrets shared with a repository without revealing their '
              'encrypted values. Authenticated users must have collaborator access to a repository to create, update, or read secrets. '
              'OAuth app tokens and personal access tokens (classic) need the `repo` scope to use this endpoint.',
@@ -22862,7 +22862,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_checks_get_suite',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/check-suites/{check_suite_id}',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get a check suite. Gets a single check suite using its `id`. > [!NOTE] > The Checks API only looks for pushes in the '
              'repository where the check suite or check run were created. Pushes to a branch in a forked repository are not detected and '
              'return an empty `pull_requests` array and a `null` value for `head_branch`. OAuth app tokens and personal access tokens '
@@ -25479,7 +25479,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_repos_list_pull_requests_associated_with_commit',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/commits/{commit_sha}/pulls',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List pull requests associated with a commit. Lists the merged pull request that introduced the commit to the repository. If '
              'the commit is not present in the default branch, it will return merged and open pull requests associated with the commit. To '
              'list the open or merged pull requests associated with a branch, you can set the `commit_sha` parameter to the branch name.',
@@ -25687,7 +25687,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_checks_list_suites_for_ref',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/commits/{ref}/check-suites',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List check suites for a Git reference. Lists check suites for a commit `ref`. The `ref` can be a SHA, branch name, or a tag '
              'name. > [!NOTE] > The endpoints to manage checks only look for pushes in the repository where the check suite or check run '
              'were created. Pushes to a branch in a forked repository are not detected and return an empty `pull_requests` array and a '
@@ -25763,7 +25763,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_repos_get_combined_status_for_ref',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/commits/{ref}/status',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get the combined status for a specific reference. Users with pull access in a repository can access a combined view of '
              'commit statuses for a given ref. The ref can be a SHA, a branch name, or a tag name. Additionally, a combined `state` is '
              'returned. The `state` is one of: * **failure** if any of the contexts report as `error` or `failure` * **pending** if there '
@@ -28420,7 +28420,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_repo_events',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/events',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List repository events. > [!NOTE] > This API is not built to serve real-time use cases. Depending on the time of day, event '
              'latency can be anywhere from 30s to 6h.',
   'params': [{'py': 'owner',
@@ -28466,7 +28466,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_repos_list_forks',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/forks',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List forks',
   'params': [{'py': 'owner',
               'wire': 'owner',
@@ -29990,7 +29990,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_list_for_repo',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/issues',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': "List repository issues. List issues in a repository. Only open issues will be listed. > [!NOTE] > GitHub's REST API "
              'considers every pull request an issue, but not every issue is a pull request. For this reason, "Issues" endpoints may return '
              'both issues and pull requests in the response. You can identify pull requests by the `pull_request` key. Be aware that the '
@@ -30576,7 +30576,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_list_events_for_repo',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/issues/events',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List issue events for a repository. Lists events for a repository.',
   'params': [{'py': 'owner',
               'wire': 'owner',
@@ -30621,7 +30621,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_get_event',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/issues/events/{event_id}',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get an issue event. Gets a single event by the event id.',
   'params': [{'py': 'owner',
               'wire': 'owner',
@@ -30655,7 +30655,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_get',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/issues/{issue_number}',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get an issue. The API returns a [`301 Moved Permanently` '
              'status](https://docs.github.com/rest/guides/best-practices-for-using-the-rest-api#follow-redirects) if the issue was '
              '[transferred](https://docs.github.com/articles/transferring-an-issue-to-another-repository/) to another repository. If the '
@@ -31207,7 +31207,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_list_dependencies_blocked_by',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocked_by',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List dependencies an issue is blocked by. You can use the REST API to list the dependencies an issue is blocked by. This '
              'endpoint supports the following custom media types. For more information, see [Media '
              'types](https://docs.github.com/rest/using-the-rest-api/getting-started-with-the-rest-api#media-types). - '
@@ -31348,7 +31348,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_list_dependencies_blocking',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/issues/{issue_number}/dependencies/blocking',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List dependencies an issue is blocking. You can use the REST API to list the dependencies an issue is blocking. This '
              'endpoint supports the following custom media types. For more information, see [Media '
              'types](https://docs.github.com/rest/using-the-rest-api/getting-started-with-the-rest-api#media-types). - '
@@ -31903,7 +31903,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_get_parent',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/issues/{issue_number}/parent',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get parent issue. You can use the REST API to get the parent issue of a sub-issue. This endpoint supports the following '
              'custom media types. For more information, see [Media '
              'types](https://docs.github.com/rest/using-the-rest-api/getting-started-with-the-rest-api#media-types). - '
@@ -32084,7 +32084,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_list_relates_to',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/issues/{issue_number}/relates_to',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List issues related to an issue. You can use the REST API to list the issues that are related to an issue. This endpoint '
              'supports the following custom media types. For more information, see [Media '
              'types](https://docs.github.com/rest/using-the-rest-api/getting-started-with-the-rest-api#media-types). - '
@@ -32261,7 +32261,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_list_sub_issues',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/issues/{issue_number}/sub_issues',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List sub-issues. You can use the REST API to list the sub-issues on an issue. This endpoint supports the following custom '
              'media types. For more information, see [Media '
              'types](https://docs.github.com/rest/using-the-rest-api/getting-started-with-the-rest-api#media-types). - '
@@ -32561,7 +32561,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_list_events_for_timeline',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/issues/{issue_number}/timeline',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List timeline events for an issue. List all timeline events for an issue.',
   'params': [{'py': 'owner',
               'wire': 'owner',
@@ -33978,7 +33978,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_pulls_list',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/pulls',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List pull requests. Lists pull requests in a specified repository. Draft pull requests are available in public repositories '
              'with GitHub Free and GitHub Free for organizations, GitHub Pro, and legacy per-repository billing plans, and in public and '
              "private repositories with GitHub Team and GitHub Enterprise Cloud. For more information, see [GitHub's "
@@ -34434,7 +34434,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_pulls_get',
   'method': 'GET',
   'path': '/repos/{owner}/{repo}/pulls/{pull_number}',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get a pull request. Draft pull requests are available in public repositories with GitHub Free and GitHub Free for '
              'organizations, GitHub Pro, and legacy per-repository billing plans, and in public and private repositories with GitHub Team '
              "and GitHub Enterprise Cloud. For more information, see [GitHub's "
@@ -39327,7 +39327,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_repos_list_public',
   'method': 'GET',
   'path': '/repositories',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List public repositories. Lists all public repositories in the order that they were created. Note: - For GitHub Enterprise '
              'Server, this endpoint will only list repositories available to all users on the enterprise. - Pagination is powered '
              'exclusively by the `since` parameter. Use the [Link '
@@ -39346,7 +39346,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_search_code',
   'method': 'GET',
   'path': '/search/code',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Search code. Searches for query terms inside of a file. This method returns up to 100 results [per '
              'page](https://docs.github.com/rest/guides/using-pagination-in-the-rest-api). When searching for code, you can get text match '
              'metadata for the file **content** and file **path** fields when you pass the `text-match` media type. For more details about '
@@ -39406,7 +39406,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_search_commits',
   'method': 'GET',
   'path': '/search/commits',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Search commits. Find commits via various criteria on the default branch (usually `main`). This method returns up to 100 '
              'results [per page](https://docs.github.com/rest/guides/using-pagination-in-the-rest-api). When searching for commits, you '
              'can get text match metadata for the **message** field when you provide the `text-match` media type. For more details about '
@@ -39466,7 +39466,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_search_issues_and_pull_requests',
   'method': 'GET',
   'path': '/search/issues',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Search issues and pull requests. Find issues by state and keyword. This method returns up to 100 results [per '
              'page](https://docs.github.com/rest/guides/using-pagination-in-the-rest-api). When searching for issues, you can get text '
              'match metadata for the issue **title**, issue **body**, and issue **comment body** fields when you pass the `text-match` '
@@ -39625,7 +39625,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_search_repos',
   'method': 'GET',
   'path': '/search/repositories',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Search repositories. Find repositories via various criteria. This method returns up to 100 results [per '
              'page](https://docs.github.com/rest/guides/using-pagination-in-the-rest-api). When searching for repositories, you can get '
              'text match metadata for the **name** and **description** fields when you pass the `text-match` media type. For more details '
@@ -40571,7 +40571,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_apps_list_installation_repos_for_authenticated_user',
   'method': 'GET',
   'path': '/user/installations/{installation_id}/repositories',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List repositories accessible to the user access token. List repositories that the authenticated user has explicit permission '
              '(`:read`, `:write`, or `:admin`) to access for an installation. The authenticated user has explicit permission to access '
              'repositories they own, repositories where they are a collaborator, and repositories that they can access through an '
@@ -40754,7 +40754,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_issues_list_for_authenticated_user',
   'method': 'GET',
   'path': '/user/issues',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List user account issues assigned to the authenticated user. List issues across owned and member repositories assigned to '
              "the authenticated user. > [!NOTE] > GitHub's REST API considers every pull request an issue, but not every issue is a pull "
              'request. For this reason, "Issues" endpoints may return both issues and pull requests in the response. You can identify pull '
@@ -41566,7 +41566,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_repos_list_for_authenticated_user',
   'method': 'GET',
   'path': '/user/repos',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List repositories for the authenticated user. Lists repositories that the authenticated user has explicit permission '
              '(`:read`, `:write`, or `:admin`) to access. The authenticated user has explicit permission to access repositories they own, '
              'repositories where they are a collaborator, and repositories that they can access through an organization membership.',
@@ -41678,7 +41678,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_repos_list_invitations_for_authenticated_user',
   'method': 'GET',
   'path': '/user/repository_invitations',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List repository invitations for the authenticated user. When authenticating as a user, this endpoint will list all currently '
              'open repository invitations for that user.',
   'params': [{'py': 'per_page',
@@ -41854,7 +41854,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_repos_starred_by_authenticated_user',
   'method': 'GET',
   'path': '/user/starred',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List repositories starred by the authenticated user. Lists repositories the authenticated user has starred. This endpoint '
              'supports the following custom media types. For more information, see "[Media '
              'types](https://docs.github.com/rest/using-the-rest-api/getting-started-with-the-rest-api#media-types)." - '
@@ -41980,7 +41980,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_watched_repos_for_authenticated_user',
   'method': 'GET',
   'path': '/user/subscriptions',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List repositories watched by the authenticated user. Lists repositories the authenticated user is watching.',
   'params': [{'py': 'per_page',
               'wire': 'per_page',
@@ -42819,7 +42819,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_packages_list_docker_migration_conflicting_packag_c6153a',
   'method': 'GET',
   'path': '/users/{username}/docker/conflicts',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': "Get list of conflicting packages during Docker migration for user. Lists all packages that are in a specific user's "
              'namespace, that the requesting user has access to, and that encountered a conflict during Docker migration. OAuth app tokens '
              'and personal access tokens (classic) need the `read:packages` scope to use this endpoint.',
@@ -42837,7 +42837,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_events_for_authenticated_user',
   'method': 'GET',
   'path': '/users/{username}/events',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List events for the authenticated user. If you are authenticated as the given user, you will see your private events. '
              "Otherwise, you'll only see public events. _Optional_: use the fine-grained token with following permission set to view "
              'private events: "Events" user permissions (read). > [!NOTE] > This API is not built to serve real-time use cases. Depending '
@@ -42876,7 +42876,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_org_events_for_authenticated_user',
   'method': 'GET',
   'path': '/users/{username}/events/orgs/{org}',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': "List organization events for the authenticated user. This is the user's organization dashboard. You must be authenticated as "
              'the user to view this. > [!NOTE] > This API is not built to serve real-time use cases. Depending on the time of day, event '
              'latency can be anywhere from 30s to 6h.',
@@ -42923,7 +42923,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_public_events_for_user',
   'method': 'GET',
   'path': '/users/{username}/events/public',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List public events for a user. > [!NOTE] > This API is not built to serve real-time use cases. Depending on the time of day, '
              'event latency can be anywhere from 30s to 6h.',
   'params': [{'py': 'username',
@@ -43286,7 +43286,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_packages_list_packages_for_user',
   'method': 'GET',
   'path': '/users/{username}/packages',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': "List packages for a user. Lists all packages in a user's namespace for which the requesting user has access. OAuth app "
              'tokens and personal access tokens (classic) need the `read:packages` scope to use this endpoint. For more information, see '
              '"[About permissions for GitHub '
@@ -43345,7 +43345,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_packages_get_package_for_user',
   'method': 'GET',
   'path': '/users/{username}/packages/{package_type}/{package_name}',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get a package for a user. Gets a specific package metadata for a public package owned by a user. OAuth app tokens and '
              'personal access tokens (classic) need the `read:packages` scope to use this endpoint. For more information, see "[About '
              'permissions for GitHub '
@@ -44139,7 +44139,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_received_events_for_user',
   'method': 'GET',
   'path': '/users/{username}/received_events',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': "List events received by the authenticated user. These are events that you've received by watching repositories and following "
              "users. If you are authenticated as the given user, you will see private events. Otherwise, you'll only see public events. > "
              '[!NOTE] > This API is not built to serve real-time use cases. Depending on the time of day, event latency can be anywhere '
@@ -44178,7 +44178,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_received_public_events_for_user',
   'method': 'GET',
   'path': '/users/{username}/received_events/public',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List public events received by a user. > [!NOTE] > This API is not built to serve real-time use cases. Depending on the time '
              'of day, event latency can be anywhere from 30s to 6h.',
   'params': [{'py': 'username',
@@ -44215,7 +44215,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_repos_list_for_user',
   'method': 'GET',
   'path': '/users/{username}/repos',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List repositories for a user. Lists public repositories for the specified user.',
   'params': [{'py': 'username',
               'wire': 'username',
@@ -44601,7 +44601,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_repos_starred_by_user',
   'method': 'GET',
   'path': '/users/{username}/starred',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List repositories starred by a user. Lists repositories a user has starred. If the specified user has a [private '
              'profile](https://docs.github.com/account-and-profile/concepts/personal-profile#private-profiles), this endpoint returns an '
              'empty list unless the request is authenticated as that user. A request authenticated as the specified user returns starred '
@@ -44659,7 +44659,7 @@ OPS = [{'name': 'github_meta_root',
  {'name': 'github_activity_list_repos_watched_by_user',
   'method': 'GET',
   'path': '/users/{username}/subscriptions',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List repositories watched by a user. Lists repositories a user is watching.',
   'params': [{'py': 'username',
               'wire': 'username',
