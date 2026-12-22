@@ -99,7 +99,7 @@ class GitHubGatewayMiddleware:
             _gateway_org_var.reset(ctx_org)
 
 
-def create_mcp_server(settings: Settings) -> FastMCP:
+def create_mcp_server(settings: Settings, check_grant=None) -> FastMCP:
     """Build the FastMCP server instance and register all tools."""
     # DNS-rebinding protection is disabled because the container runs behind
     # mcp-gateway on an internal Docker network and is never publicly exposed.
@@ -139,5 +139,16 @@ def create_mcp_server(settings: Settings) -> FastMCP:
     from .tools import members
 
     members.register(mcp, client_factory)
+
+    # Spec-generated tools (T-725): all default-off. Nothing generated is registered unless the host
+    # supplies check_grant (the single grant gate); each call re-checks it.
+    from .generated_client import GeneratedClient
+    from .tools import generated
+
+    def _generated_factory() -> GeneratedClient | None:
+        c = client_factory()
+        return None if c is None else GeneratedClient(c._token, c.org, c._base_url)
+
+    generated.register(mcp, _generated_factory, check_grant=check_grant)
 
     return mcp
