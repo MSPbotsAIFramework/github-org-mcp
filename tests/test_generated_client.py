@@ -305,3 +305,44 @@ async def test_unfollowed_redirect_is_an_explicit_error(monkeypatch, path):
     with pytest.raises(GitHubError) as e:
         await c.request("GET", path)
     assert e.value.status_code == 302
+
+
+# ---- qualified names, key normalisation, nesting ------------------------------------------------
+from github_org_mcp.generated_client import _body_violation  # noqa: E402
+
+
+@pytest.mark.parametrize("body", [
+    {"repositories": ["rival-co/secret"]}, {"repositories": [f"{ORG}/ok", "Rival-Co/x"]},
+    {"repository_lists": ["rival-co/list"]}, {"repositoryLists": ["rival-co/list"]},
+    {"New_Owner": "rival-co"}, {"OWNER": "rival-co"}, {"newOwner": "rival-co"}, {"repositoryOwners": ["rival-co"]},
+    {"repository-owners": [ORG, "rival-co"]}, {"Organization": "rival-co"},
+    {"a": {"b": [{"owner": "rival-co"}]}}, [{"repositories": ["rival-co/x"]}], {"outer": {"headRepo": "rival-co/fork"}},
+    {"github_repository": "rival-co/app"},
+])
+def test_body_violations_detected(body):
+    assert _body_violation(body, ORG) is not None
+
+
+@pytest.mark.parametrize("body", [
+    {"repositories": [f"{ORG}/a", f"{ORG.upper()}/b", "bare-name"]}, {"New_Owner": ORG.upper()}, {"ref": "refs/heads/feature/x"},
+    {"head": "feature/x", "title": "t"}, {"nested": [{"owner": ORG}]}, {},
+])
+def test_body_clean_values_pass(body):
+    assert _body_violation(body, ORG) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path,method,extra,body", [
+    ("/repos/{owner}/{repo}/code-scanning/codeql/variant-analyses", "POST", {"owner": ORG, "repo": "r"},
+     {"repositories": ["rival-co/secret"], "language": "python", "query_pack": "q"}),
+    ("/repos/{owner}/{repo}/code-scanning/codeql/variant-analyses", "POST", {"owner": ORG, "repo": "r"},
+     {"repository_lists": ["rival-co/l"], "language": "python", "query_pack": "q"}),
+    ("/user/migrations", "POST", {}, {"repositories": ["rival-co/x"]}),
+    ("/orgs/{org}/migrations", "POST", {"org": ORG}, {"repositories": [f"{ORG}/ok", "rival-co/x"]}),
+    ("/repos/{owner}/{repo}/transfer", "POST", {"owner": ORG, "repo": "r"}, {"newOwner": "rival-co"}),
+])
+async def test_qualified_names_refused_end_to_end(monkeypatch, path, method, extra, body):
+    op = _op(path, method)
+    rec = _Rec()
+    out = await _call(monkeypatch, rec, op["name"], {**extra, "body": body, "confirm": True})
+    assert "unauthorized" in out and rec.calls == []

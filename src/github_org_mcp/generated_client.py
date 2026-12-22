@@ -30,7 +30,10 @@ MAX_BACKOFF_SECONDS = 20.0
 MAX_TEXT = 24000
 _FOLLOW = re.compile(r"^/(repos/[^/]+/[^/]+/actions/jobs/[^/]+/(steps/[^/]+/)?logs|repos/[^/]+/[^/]+/dependency-graph/sbom/fetch-report/[^/]+)$")
 _ORG_VARS = ("org", "owner", "template_owner", "repo_owner")
-_BODY_TARGETS = ("new_owner", "organization", "owner", "repository_owners", "target_login", "org")
+# body keys (compared lower-cased without "_" / "-", so newOwner, New_Owner, repository-owners all match) that name an owner/org,
+# and keys that hold "owner/repo" qualified names; both are checked at any nesting depth
+_BODY_OWNER_KEYS = {"newowner", "organization", "owner", "repositoryowners", "targetlogin", "org"}
+_BODY_QUALIFIED_KEYS = {"repositories", "repositorylists", "headrepo", "githubrepository", "repository", "fullname", "repositoryfullname"}
 _UNBINDABLE = re.compile(
     r"^(/user/installations/[^/]+/repositories/[^/]+|/app/installations/[^/]+(/suspended)?|/app/hook/config|/credentials/revoke"
     r"|/applications/[^/]+/(grant|token))$")
@@ -238,13 +241,9 @@ async def guard(op, kw, client):
     deny = lambda why: error_envelope("unauthorized", why)  # noqa: E731
     if op["method"] != "GET" and _UNBINDABLE.match(op["path"]):
         return deny("this operation targets an id or app that cannot be tied to the bound organization")
-    body = kw.get("body")
-    if isinstance(body, dict):  # body fields that name a target org/owner
-        for k in _BODY_TARGETS:
-            vals = body.get(k)
-            for v in (vals if isinstance(vals, list) else [vals]):
-                if v is not None and str(v).lower() != client.org.lower():
-                    return deny(f"body field '{k}' must equal the organization this connection is bound to")
+    bad = _body_violation(kw.get("body"), client.org.lower())
+    if bad:
+        return deny(f"body field '{bad}' must refer to the organization this connection is bound to")
     account_scope = op["path"].startswith(("/user/", "/users/"))
     for p in op["params"]:
         if p["loc"] != "path" or kw.get(p["py"]) is None:
@@ -261,4 +260,35 @@ async def guard(op, kw, client):
                     return deny(f"{wire} cannot be resolved to a member of the bound organization")
             if login.lower() != client.org.lower() and not await client.is_member(login):
                 return deny(f"{wire} must be the bound organization or one of its members")
+    return None
+
+
+def _strings(v):
+    if isinstance(v, str):
+        yield v
+    elif isinstance(v, (list, tuple)):
+        for x in v:
+            yield from _strings(x)
+
+
+def _body_violation(o: Any, org: str) -> str | None:
+    """Name of the first body key (any depth, any case/camel/snake form) whose value targets another owner/org."""
+    if isinstance(o, (list, tuple)):
+        for x in o:
+            r = _body_violation(x, org)
+            if r:
+                return r
+    elif isinstance(o, dict):
+        for k, v in o.items():
+            n = re.sub(r"[_\-\s]", "", str(k)).lower()
+            if n in _BODY_OWNER_KEYS:
+                if any(x.strip().lower() != org for x in _strings(v)):
+                    return str(k)
+            elif n in _BODY_QUALIFIED_KEYS:
+                for x in _strings(v):
+                    if "/" in x and x.strip().split("/", 1)[0].lower() != org:
+                        return str(k)
+            r = _body_violation(v, org)
+            if r:
+                return r
     return None
