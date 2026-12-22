@@ -29,7 +29,13 @@ MAX_RETRIES = 3
 MAX_BACKOFF_SECONDS = 20.0
 MAX_TEXT = 24000
 _FOLLOW = re.compile(r"^/(repos/[^/]+/[^/]+/actions/jobs/[^/]+/(steps/[^/]+/)?logs|repos/[^/]+/[^/]+/dependency-graph/sbom/fetch-report/[^/]+)$")
-_ORG_VARS = ("org", "owner")
+_ORG_VARS = ("org", "owner", "template_owner", "repo_owner")
+_BODY_TARGETS = ("new_owner", "organization", "owner", "repository_owners", "target_login", "org")
+_UNBINDABLE = re.compile(
+    r"^(/user/installations/[^/]+/repositories/[^/]+|/app/installations/[^/]+(/suspended)?|/app/hook/config|/credentials/revoke"
+    r"|/applications/[^/]+/(grant|token))$")
+_DL_HOSTS = (".githubusercontent.com", ".github.com", ".blob.core.windows.net")
+MAX_DOWNLOAD = 2_000_000
 _USER_VARS = ("username", "user_id", "account_id")
 _ORG_PATH = re.compile(r"^/orgs/([^/]+)(?:/|$)")
 _REPO_PATH = re.compile(r"^/repos/([^/]+)(?:/|$)")
@@ -74,7 +80,9 @@ class GeneratedClient:
         self.org = org
         self._base_url = base_url.rstrip("/")
 
-    def _check_scope(self, path: str) -> None:
+    def _check_scope(self, path: str, method: str = "GET") -> None:
+        if method != "GET" and _UNBINDABLE.match(path):
+            raise GitHubError(403, "This operation targets an id or app that cannot be tied to the bound organization")
         if _BLOCKED.match(path):
             raise GitHubError(403, "Enterprise-level endpoints are not available on an org-bound connection")
         for rx, what in ((_ORG_PATH, "org"), (_REPO_PATH, "owner")):
@@ -109,7 +117,7 @@ class GeneratedClient:
             return None
 
     async def request(self, method: str, path: str, **kw: Any) -> Any:
-        self._check_scope(path)
+        self._check_scope(path, method)
         return await self._send(method, path, **kw)
 
     async def _send(self, method: str, path: str, *, params=None, json_body=None, headers=None, form_body=None,
@@ -147,6 +155,8 @@ class GeneratedClient:
             st = resp.status_code
             if st == 302 and method == "GET" and _FOLLOW.match(path):
                 return await self._follow(resp.headers.get("Location", ""), timeout)
+            if 300 <= st < 400:
+                raise GitHubError(st, "GitHub answered with a redirect that is not followed for this endpoint")
             if st < 400:
                 return self._body(resp)
             if (st == 429 or (read and st >= 500)) and attempt < MAX_RETRIES:
@@ -155,24 +165,47 @@ class GeneratedClient:
             raise GitHubError(st, _message(resp))
         raise GitHubError(599, "Exhausted retries calling GitHub")
 
+    @staticmethod
+    def _download_url_ok(url: str) -> bool:
+        from urllib.parse import urlsplit
+        try:
+            u = urlsplit(url)
+            host = (u.hostname or "").lower()
+            return (u.scheme == "https" and u.username is None and u.password is None and u.port in (None, 443)
+                    and any(host.endswith(sfx) for sfx in _DL_HOSTS))
+        except ValueError:
+            return False
+
     async def _follow(self, url: str, timeout: httpx.Timeout) -> Any:
-        """Fetch a pre-signed download URL: https only, no Authorization header (never leak the token to another host)."""
-        if not url.startswith("https://"):
+        """Fetch a pre-signed download URL: allow-listed https hosts only, no Authorization header, streamed with a byte cap."""
+        if not self._download_url_ok(url):
             raise GitHubError(502, "Unexpected redirect target")
+        buf, truncated = bytearray(), False
         try:
             async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as http:
-                r = await http.get(url, headers={"Accept": "*/*"})
+                async with http.stream("GET", url, headers={"Accept": "*/*"}) as r:
+                    if r.status_code >= 300:
+                        raise GitHubError(502, "Download returned HTTP %d" % r.status_code)
+                    ctype = r.headers.get("content-type", "")
+                    async for chunk in r.aiter_bytes():
+                        buf += chunk
+                        if len(buf) > MAX_DOWNLOAD:
+                            truncated = True
+                            del buf[MAX_DOWNLOAD:]
+                            break
         except httpx.HTTPError as exc:
             raise GitHubError(599, "Network error fetching the download (%s)" % type(exc).__name__) from exc
-        if r.status_code >= 300:
-            raise GitHubError(502, "Download returned HTTP %d" % r.status_code)
-        if "json" in r.headers.get("content-type", ""):
+        text = bytes(buf).decode("utf-8", errors="replace")
+        if "json" in ctype and not truncated:
             try:
-                return redact(r.json())
+                import json
+                return redact(json.loads(text))
             except ValueError:
                 pass
-        text = r.text
-        return {"text": text if len(text) <= MAX_TEXT else "…" + text[-MAX_TEXT:]}  # keep the tail of long logs
+        out: dict[str, Any] = {"text": text[:MAX_TEXT]}
+        if truncated or len(text) > MAX_TEXT:
+            out["truncated"] = True
+        return out
 
     @staticmethod
     def _body(resp: httpx.Response) -> Any:
@@ -203,6 +236,16 @@ async def guard(op, kw, client):
     """Template-aware org binding, run before any call of a generated tool (see tools/generated.py)."""
     from .tools.generated import error_envelope
     deny = lambda why: error_envelope("unauthorized", why)  # noqa: E731
+    if op["method"] != "GET" and _UNBINDABLE.match(op["path"]):
+        return deny("this operation targets an id or app that cannot be tied to the bound organization")
+    body = kw.get("body")
+    if isinstance(body, dict):  # body fields that name a target org/owner
+        for k in _BODY_TARGETS:
+            vals = body.get(k)
+            for v in (vals if isinstance(vals, list) else [vals]):
+                if v is not None and str(v).lower() != client.org.lower():
+                    return deny(f"body field '{k}' must equal the organization this connection is bound to")
+    account_scope = op["path"].startswith(("/user/", "/users/"))
     for p in op["params"]:
         if p["loc"] != "path" or kw.get(p["py"]) is None:
             continue
@@ -210,7 +253,7 @@ async def guard(op, kw, client):
         if wire in _ORG_VARS:
             if v.lower() != client.org.lower():
                 return deny(f"{wire} must equal the organization this connection is bound to")
-        elif wire in _USER_VARS:
+        elif wire in _USER_VARS and account_scope:
             login = v
             if wire != "username":
                 login = await client.login_of_id(v)

@@ -190,7 +190,7 @@ async def test_job_logs_302_followed_without_token(monkeypatch):
     def h(req):
         seen.append(req)
         if req.url.host == "api.github.com":
-            return httpx.Response(302, headers={"Location": "https://blob.example.test/logs?sig=1"})
+            return httpx.Response(302, headers={"Location": "https://acct.blob.core.windows.net/logs?sig=1"})
         return httpx.Response(200, text="step 1 ok\nstep 2 ok", headers={"content-type": "text/plain"})
 
     c, C = _client(h)
@@ -198,15 +198,110 @@ async def test_job_logs_302_followed_without_token(monkeypatch):
     c.org = ORG
     out = await c.request("GET", f"/repos/{ORG}/r/actions/jobs/9/logs")
     assert out == {"text": "step 1 ok\nstep 2 ok"}
-    assert "authorization" not in seen[1].headers and seen[1].url.host == "blob.example.test"
+    assert "authorization" not in seen[1].headers and seen[1].url.host == "acct.blob.core.windows.net"
 
 
 @pytest.mark.asyncio
 async def test_redirect_to_non_https_refused_and_zip_logs_not_followed(monkeypatch):
-    c, C = _client(lambda req: httpx.Response(302, headers={"Location": "http://evil.test/x"}))
+    c, C = _client(lambda req: httpx.Response(302, headers={"Location": "http://objects.githubusercontent.com/x"}))
     monkeypatch.setattr(httpx, "AsyncClient", C)
     c.org = ORG
     with pytest.raises(GitHubError):
         await c.request("GET", f"/repos/{ORG}/r/dependency-graph/sbom/fetch-report/abc")
     import github_org_mcp.tools.generated_ops as G
     assert not any("download-workflow-run-logs" in o["name"] for o in G.OPS)
+
+
+# ---- body targets, unbindable ops, redirect hardening ----------------------------------------
+def _op(path, method):
+    import github_org_mcp.tools.generated_ops as G
+    return next(o for o in G.OPS if o["path"] == path and o["method"] == method)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path,method,extra,body", [
+    ("/repos/{owner}/{repo}/transfer", "POST", {"owner": ORG, "repo": "r"}, {"new_owner": "rival-co"}),
+    ("/repos/{owner}/{repo}/forks", "POST", {"owner": ORG, "repo": "r"}, {"organization": "rival-co"}),
+    ("/repos/{template_owner}/{template_repo}/generate", "POST", {"template_owner": ORG, "template_repo": "t"}, {"owner": "Rival-Co", "name": "n"}),
+    ("/repos/{template_owner}/{template_repo}/generate", "POST", {"template_owner": "rival-co", "template_repo": "t"}, {"name": "n"}),
+    ("/repos/{owner}/{repo}/code-scanning/codeql/variant-analyses", "POST", {"owner": ORG, "repo": "r"}, {"repository_owners": [ORG, "rival-co"], "language": "python", "query_pack": "q"}),
+])
+async def test_body_and_template_targets_refused(monkeypatch, path, method, extra, body):
+    op = _op(path, method)
+    rec = _Rec()
+    out = await _call(monkeypatch, rec, op["name"], {**extra, "body": body, "confirm": True})
+    assert "unauthorized" in out and rec.calls == []
+
+
+@pytest.mark.asyncio
+async def test_body_target_equal_to_org_allowed_and_absent_allowed(monkeypatch):
+    op = _op("/repos/{owner}/{repo}/forks", "POST")
+    for body in ({"organization": ORG.upper()}, {}):
+        rec = _Rec()
+        out = await _call(monkeypatch, rec, op["name"], {"owner": ORG, "repo": "r", "body": body, "confirm": True})
+        assert "unauthorized" not in out and ("POST", f"/repos/{ORG}/r/forks") in rec.calls
+
+
+@pytest.mark.asyncio
+async def test_org_scoped_username_needs_no_membership(monkeypatch):
+    """Adding a non-member to the bound org (PUT /orgs/{org}/memberships/{username}) must not need a membership probe."""
+    op = _op("/orgs/{org}/memberships/{username}", "PUT")
+    rec = _Rec()
+    out = await _call(monkeypatch, rec, op["name"], {"org": ORG, "username": "newhire", "confirm": True, "body": {"role": "member"}})
+    assert "unauthorized" not in out and rec.calls == [("PUT", f"/orgs/{ORG}/memberships/newhire")]
+
+
+@pytest.mark.parametrize("path,method", [
+    ("/user/installations/{installation_id}/repositories/{repository_id}", "PUT"),
+    ("/user/installations/{installation_id}/repositories/{repository_id}", "DELETE"),
+    ("/app/installations/{installation_id}", "DELETE"), ("/app/installations/{installation_id}/suspended", "PUT"),
+    ("/app/installations/{installation_id}/suspended", "DELETE"), ("/app/hook/config", "PATCH"),
+    ("/credentials/revoke", "POST"), ("/applications/{client_id}/grant", "DELETE"), ("/applications/{client_id}/token", "DELETE")])
+@pytest.mark.asyncio
+async def test_unbindable_ops_refused_by_client_and_not_generated(monkeypatch, path, method):
+    import github_org_mcp.tools.generated_ops as G
+    assert not any(o["path"] == path and o["method"] == method for o in G.OPS)  # excluded in the ledger
+    c, C = _client(lambda req: pytest.fail("request must not be sent"))
+    monkeypatch.setattr(httpx, "AsyncClient", C)
+    concrete = path.replace("{installation_id}", "5").replace("{repository_id}", "6").replace("{client_id}", "Iv1.abc")
+    with pytest.raises(GitHubError) as e:
+        await c.request(method, concrete)
+    assert e.value.status_code == 403
+
+
+@pytest.mark.parametrize("url,ok", [
+    ("https://productionresultssa1.blob.core.windows.net/x?sig=1", True), ("https://objects.githubusercontent.com/a", True),
+    ("https://pipelines.actions.githubusercontent.com/a", True), ("https://api.github.com/x", True),
+    ("http://objects.githubusercontent.com/a", False), ("https://evil.test/a", False), ("https://githubusercontent.com.evil.test/a", False),
+    ("https://user:pw@objects.githubusercontent.com/a", False), ("https://objects.githubusercontent.com:8443/a", False),
+    ("https://objects.githubusercontent.com:443/a", True), ("https://127.0.0.1/a", False), ("https://notgithub.com/a", False)])
+def test_download_host_allow_list(url, ok):
+    assert GeneratedClient._download_url_ok(url) is ok
+
+
+@pytest.mark.asyncio
+async def test_download_streamed_with_byte_cap(monkeypatch):
+    import github_org_mcp.generated_client as M
+    monkeypatch.setattr(M, "MAX_DOWNLOAD", 1000)
+
+    def h(req):
+        if req.url.host == "api.github.com":
+            return httpx.Response(302, headers={"Location": "https://objects.githubusercontent.com/big"})
+        return httpx.Response(200, content=b"x" * 50000, headers={"content-type": "text/plain"})
+
+    c, C = _client(h)
+    monkeypatch.setattr(httpx, "AsyncClient", C)
+    c.org = ORG
+    out = await c.request("GET", f"/repos/{ORG}/r/actions/jobs/9/logs")
+    assert out["truncated"] is True and len(out["text"]) == 1000
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [f"/orgs/{ORG}/members/someone", f"/repos/{ORG}/r/zipball/main", f"/repos/{ORG}/r/actions/runs/1/logs"])
+async def test_unfollowed_redirect_is_an_explicit_error(monkeypatch, path):
+    c, C = _client(lambda req: httpx.Response(302, headers={"Location": "https://objects.githubusercontent.com/z"}))
+    monkeypatch.setattr(httpx, "AsyncClient", C)
+    c.org = ORG
+    with pytest.raises(GitHubError) as e:
+        await c.request("GET", path)
+    assert e.value.status_code == 302
