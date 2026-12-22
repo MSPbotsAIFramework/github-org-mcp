@@ -33,7 +33,7 @@ _ORG_VARS = ("org", "owner", "template_owner", "repo_owner")
 # body keys (compared lower-cased without "_" / "-", so newOwner, New_Owner, repository-owners all match) that name an owner/org,
 # and keys that hold "owner/repo" qualified names; both are checked at any nesting depth
 _BODY_OWNER_KEYS = {"newowner", "organization", "owner", "repositoryowners", "targetlogin", "org"}
-_BODY_QUALIFIED_KEYS = {"repositories", "repositorylists", "headrepo", "githubrepository", "repository", "fullname", "repositoryfullname"}
+_BODY_QUALIFIED_KEYS = {"repositories", "repositorylists", "reponames", "headrepo", "githubrepository", "repository", "fullname", "repositoryfullname"}
 _UNBINDABLE = re.compile(
     r"^(/user/installations/[^/]+/repositories/[^/]+|/app/installations/[^/]+(/suspended)?|/app/hook/config|/credentials/revoke"
     r"|/applications/[^/]+/(grant|token))$")
@@ -241,7 +241,9 @@ async def guard(op, kw, client):
     deny = lambda why: error_envelope("unauthorized", why)  # noqa: E731
     if op["method"] != "GET" and _UNBINDABLE.match(op["path"]):
         return deny("this operation targets an id or app that cannot be tied to the bound organization")
-    bad = _body_violation(kw.get("body"), client.org.lower())
+    # artifacts/metadata/*: `repository` is a plain registry repository name, not an owner/repo
+    exempt = {"repository"} if "/artifacts/metadata/" in op["path"] else set()
+    bad = _body_violation(kw.get("body"), client.org.lower(), exempt)
     if bad:
         return deny(f"body field '{bad}' must refer to the organization this connection is bound to")
     account_scope = op["path"].startswith(("/user/", "/users/"))
@@ -271,11 +273,11 @@ def _strings(v):
             yield from _strings(x)
 
 
-def _body_violation(o: Any, org: str) -> str | None:
+def _body_violation(o: Any, org: str, exempt: frozenset | set = frozenset()) -> str | None:
     """Name of the first body key (any depth, any case/camel/snake form) whose value targets another owner/org."""
     if isinstance(o, (list, tuple)):
         for x in o:
-            r = _body_violation(x, org)
+            r = _body_violation(x, org, exempt)
             if r:
                 return r
     elif isinstance(o, dict):
@@ -284,11 +286,11 @@ def _body_violation(o: Any, org: str) -> str | None:
             if n in _BODY_OWNER_KEYS:
                 if any(x.strip().lower() != org for x in _strings(v)):
                     return str(k)
-            elif n in _BODY_QUALIFIED_KEYS:
+            elif n in _BODY_QUALIFIED_KEYS and n not in exempt:
                 for x in _strings(v):
                     if "/" in x and x.strip().split("/", 1)[0].lower() != org:
                         return str(k)
-            r = _body_violation(v, org)
+            r = _body_violation(v, org, exempt)
             if r:
                 return r
     return None

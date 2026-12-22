@@ -346,3 +346,32 @@ async def test_qualified_names_refused_end_to_end(monkeypatch, path, method, ext
     rec = _Rec()
     out = await _call(monkeypatch, rec, op["name"], {**extra, "body": body, "confirm": True})
     assert "unauthorized" in out and rec.calls == []
+
+
+def test_repo_names_and_exempt_registry_repository():
+    assert _body_violation({"name": "t", "repo_names": ["rival-co/x"]}, ORG) is not None
+    assert _body_violation({"name": "t", "repoNames": [f"{ORG}/x"]}, ORG) is None
+    assert _body_violation({"repository": "feature/x"}, ORG) is not None  # generic: owner/repo form
+    assert _body_violation({"repository": "feature/x"}, ORG, {"repository"}) is None
+
+
+@pytest.mark.asyncio
+async def test_storage_record_repository_plain_name_allowed_teams_repo_names_refused(monkeypatch):
+    op = _op("/orgs/{org}/artifacts/metadata/storage-record", "POST")
+    rec = _Rec()
+    body = {"name": "img", "digest": "sha256:" + "a" * 64, "registry_url": "https://r.example.test", "repository": "feature/x"}
+    out = await _call(monkeypatch, rec, op["name"], {"org": ORG, "body": body, "confirm": True})
+    assert "unauthorized" not in out and rec.calls == [("POST", f"/orgs/{ORG}/artifacts/metadata/storage-record")]
+    top = _op("/orgs/{org}/teams", "POST")
+    rec = _Rec()
+    out = await _call(monkeypatch, rec, top["name"], {"org": ORG, "body": {"name": "t", "repo_names": ["rival-co/x"]}, "confirm": True})
+    assert "unauthorized" in out and rec.calls == []
+
+
+@pytest.mark.asyncio
+async def test_pull_head_from_foreign_fork_into_bound_repo_allowed(monkeypatch):
+    """`head: rival-co:branch` only pulls from a foreign fork INTO the bound repo (path owner is bound); not a foreign write."""
+    op = _op("/repos/{owner}/{repo}/pulls", "POST")
+    rec = _Rec()
+    out = await _call(monkeypatch, rec, op["name"], {"owner": ORG, "repo": "r", "body": {"head": "rival-co:feature", "base": "main", "title": "t"}, "confirm": True})
+    assert "unauthorized" not in out and rec.calls == [("POST", f"/repos/{ORG}/r/pulls")]
