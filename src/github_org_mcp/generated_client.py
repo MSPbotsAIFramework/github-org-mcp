@@ -6,6 +6,10 @@
   /orgs/{org}/... and /repos/{owner}/... with another org/owner are rejected (403) before any request is sent,
   and so is /enterprises/... (enterprise scope cannot be tied to the bound org).
   Account-level paths of the token owner (/user, /notifications, /gists, ...) and public lookups are not org paths.
+- Template-aware binding (see guard()): every path variable named org / owner must equal the bound org; username /
+  user_id / account_id must be the org itself or a verified member of it; anything else is refused with 403 and no
+  request is sent for the operation itself.
+- Log and SBOM downloads that answer 302 are followed once, WITHOUT the Authorization header, to an https URL.
 - Reads (GET) retry 429/5xx and network errors; every other method retries ONLY on 429, never on 5xx
   or a network error, so a write is never applied twice.
 - Secret-looking fields (token, secret, password, private key values) are redacted from every response.
@@ -24,6 +28,9 @@ from .api_client import DEFAULT_BASE_URL, GITHUB_API_VERSION, GitHubError
 MAX_RETRIES = 3
 MAX_BACKOFF_SECONDS = 20.0
 MAX_TEXT = 24000
+_FOLLOW = re.compile(r"^/(repos/[^/]+/[^/]+/actions/jobs/[^/]+/(steps/[^/]+/)?logs|repos/[^/]+/[^/]+/dependency-graph/sbom/fetch-report/[^/]+)$")
+_ORG_VARS = ("org", "owner")
+_USER_VARS = ("username", "user_id", "account_id")
 _ORG_PATH = re.compile(r"^/orgs/([^/]+)(?:/|$)")
 _REPO_PATH = re.compile(r"^/repos/([^/]+)(?:/|$)")
 _BLOCKED = re.compile(r"^/enterprises(?:/|$)")
@@ -75,6 +82,32 @@ class GeneratedClient:
             if m and unquote(m.group(1)).lower() != self.org.lower():
                 raise GitHubError(403, "%s must equal the organization this connection is bound to" % what)
 
+    async def is_member(self, login: str) -> bool:
+        """True only when GitHub answers 204 to 'is <login> a member of the bound org' (cached per instance)."""
+        cache = self.__dict__.setdefault("_members", {})
+        key = login.lower()
+        if key not in cache:
+            from urllib.parse import quote
+            try:
+                async with httpx.AsyncClient(base_url=self._base_url, timeout=httpx.Timeout(30.0)) as http:
+                    r = await http.get(f"/orgs/{quote(self.org, safe='')}/members/{quote(login, safe='')}", headers=self._headers())
+                cache[key] = r.status_code == 204
+            except httpx.HTTPError:
+                cache[key] = False
+        return cache[key]
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": GITHUB_API_VERSION}
+
+    async def login_of_id(self, user_id: str) -> str | None:
+        from urllib.parse import quote
+        try:
+            async with httpx.AsyncClient(base_url=self._base_url, timeout=httpx.Timeout(30.0)) as http:
+                r = await http.get(f"/user/{quote(str(user_id), safe='')}", headers=self._headers())
+            return r.json().get("login") if r.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return None
+
     async def request(self, method: str, path: str, **kw: Any) -> Any:
         self._check_scope(path)
         return await self._send(method, path, **kw)
@@ -112,6 +145,8 @@ class GeneratedClient:
                 await asyncio.sleep(self._backoff(attempt))
                 continue
             st = resp.status_code
+            if st == 302 and method == "GET" and _FOLLOW.match(path):
+                return await self._follow(resp.headers.get("Location", ""), timeout)
             if st < 400:
                 return self._body(resp)
             if (st == 429 or (read and st >= 500)) and attempt < MAX_RETRIES:
@@ -119,6 +154,25 @@ class GeneratedClient:
                 continue
             raise GitHubError(st, _message(resp))
         raise GitHubError(599, "Exhausted retries calling GitHub")
+
+    async def _follow(self, url: str, timeout: httpx.Timeout) -> Any:
+        """Fetch a pre-signed download URL: https only, no Authorization header (never leak the token to another host)."""
+        if not url.startswith("https://"):
+            raise GitHubError(502, "Unexpected redirect target")
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as http:
+                r = await http.get(url, headers={"Accept": "*/*"})
+        except httpx.HTTPError as exc:
+            raise GitHubError(599, "Network error fetching the download (%s)" % type(exc).__name__) from exc
+        if r.status_code >= 300:
+            raise GitHubError(502, "Download returned HTTP %d" % r.status_code)
+        if "json" in r.headers.get("content-type", ""):
+            try:
+                return redact(r.json())
+            except ValueError:
+                pass
+        text = r.text
+        return {"text": text if len(text) <= MAX_TEXT else "…" + text[-MAX_TEXT:]}  # keep the tail of long logs
 
     @staticmethod
     def _body(resp: httpx.Response) -> Any:
@@ -143,3 +197,25 @@ class GeneratedClient:
             except ValueError:
                 pass
         return self._backoff(attempt)
+
+
+async def guard(op, kw, client):
+    """Template-aware org binding, run before any call of a generated tool (see tools/generated.py)."""
+    from .tools.generated import error_envelope
+    deny = lambda why: error_envelope("unauthorized", why)  # noqa: E731
+    for p in op["params"]:
+        if p["loc"] != "path" or kw.get(p["py"]) is None:
+            continue
+        v, wire = str(kw[p["py"]]), p["wire"]
+        if wire in _ORG_VARS:
+            if v.lower() != client.org.lower():
+                return deny(f"{wire} must equal the organization this connection is bound to")
+        elif wire in _USER_VARS:
+            login = v
+            if wire != "username":
+                login = await client.login_of_id(v)
+                if login is None:
+                    return deny(f"{wire} cannot be resolved to a member of the bound organization")
+            if login.lower() != client.org.lower() and not await client.is_member(login):
+                return deny(f"{wire} must be the bound organization or one of its members")
+    return None

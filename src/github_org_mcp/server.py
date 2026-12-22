@@ -142,13 +142,13 @@ def create_mcp_server(settings: Settings, check_grant=None) -> FastMCP:
 
     # Spec-generated tools (T-725): all default-off. Nothing generated is registered unless the host
     # supplies check_grant (the single grant gate); each call re-checks it.
-    from .generated_client import GeneratedClient
+    from .generated_client import GeneratedClient, guard
     from .tools import generated
 
     def _generated_factory() -> GeneratedClient | None:
         c = client_factory()
         return None if c is None else GeneratedClient(c._token, c.org, c._base_url)
 
-    generated.register(mcp, _generated_factory, check_grant=check_grant)
+    generated.register(mcp, _generated_factory, check_grant=check_grant, guard=guard)
 
     return mcp
