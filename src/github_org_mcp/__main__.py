@@ -2,6 +2,7 @@ import sys
 
 from .config import get_settings
 from .server import GitHubGatewayMiddleware, create_mcp_server
+from .tools import explicit
 
 
 def _build_http_app(mcp, settings):
@@ -31,7 +32,7 @@ def _build_http_app(mcp, settings):
 
 def main() -> None:
     settings = get_settings()
-    mcp = create_mcp_server(settings)
+    mcp = create_mcp_server(settings, check_grant=explicit.opened)
 
     if settings.mcp_transport == "http":
         import uvicorn
