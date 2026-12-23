@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 from mcp.server.fastmcp import FastMCP
 
-from ..api_client import GitHubClient, GitHubError
+from ..api_client import GitHubClient, GitHubError, WriteOutcomeError
 
 _NO_CREDENTIALS = (
     "Error: No GitHub credentials configured. In gateway mode send the "
@@ -82,6 +82,8 @@ def register(mcp: FastMCP, client_factory: Callable[[], GitHubClient | None]) ->
                 {"role": role},
             )
             return json.dumps(result, indent=2)
+        except WriteOutcomeError as e:
+            return e.to_envelope()
         except GitHubError as e:
             return f"Error: {e}"
 
@@ -101,6 +103,8 @@ def register(mcp: FastMCP, client_factory: Callable[[], GitHubClient | None]) ->
         try:
             await client.delete(f"/orgs/{client.org}/members/{username}")
             return f"Member '{username}' removed from organization '{client.org}'."
+        except WriteOutcomeError as e:
+            return e.to_envelope()
         except GitHubError as e:
             return f"Error: {e}"
 
@@ -157,6 +161,8 @@ def register(mcp: FastMCP, client_factory: Callable[[], GitHubClient | None]) ->
         try:
             result = await client.post(f"/orgs/{client.org}/invitations", body)
             return json.dumps(result, indent=2)
+        except WriteOutcomeError as e:
+            return e.to_envelope()
         except GitHubError as e:
             return f"Error: {e}"
 
@@ -174,5 +180,7 @@ def register(mcp: FastMCP, client_factory: Callable[[], GitHubClient | None]) ->
         try:
             await client.delete(f"/orgs/{client.org}/invitations/{invitation_id}")
             return f"Invitation {invitation_id} cancelled for organization '{client.org}'."
+        except WriteOutcomeError as e:
+            return e.to_envelope()
         except GitHubError as e:
             return f"Error: {e}"
