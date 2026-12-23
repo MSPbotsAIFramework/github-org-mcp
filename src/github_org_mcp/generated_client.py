@@ -10,8 +10,9 @@
   user_id / account_id must be the org itself or a verified member of it; anything else is refused with 403 and no
   request is sent for the operation itself.
 - Log and SBOM downloads that answer 302 are followed once, WITHOUT the Authorization header, to an https URL.
-- Reads (GET) retry 429/5xx and network errors; every other method retries ONLY on 429, never on 5xx
-  or a network error, so a write is never applied twice.
+- Reads (GET) retry 429/5xx and network errors; every other method is sent exactly once. A write is sent once (a 429 is not retried either). A write that ends in a timeout, 5xx, redirect or an empty
+  create answer reports "may have been executed, check first" (not retryable); a 429 reports "not executed" (retryable);
+  other 4xx show GitHub's own reason. per_page is capped at 50; a list with a next page says how to fetch it.
 - Secret-looking fields (token, secret, password, private key values) are redacted from every response.
 """
 from __future__ import annotations
@@ -23,7 +24,7 @@ from urllib.parse import unquote
 
 import httpx
 
-from .api_client import DEFAULT_BASE_URL, GITHUB_API_VERSION, GitHubError
+from .api_client import DEFAULT_BASE_URL, GITHUB_API_VERSION, GitHubError, WriteOutcomeError
 
 MAX_RETRIES = 3
 MAX_BACKOFF_SECONDS = 20.0
@@ -50,6 +51,18 @@ _SECRET_KEY = re.compile(
 )
 _SAFE_KEY = re.compile(r"^(has_|is_|needs_)|(_masked|_required|_state|_protected|_set|_url|_type|_at|_name|_id)$", re.IGNORECASE)
 REDACTED = "[redacted]"
+# Operations whose whole purpose is to hand out a token or the leaked secret of an alert: their answer is returned as is
+# (the tools are listed in SECRET_TOOLS and say so in their description).
+_REVEAL = re.compile(
+    r"^(/orgs/[^/]+|/repos/[^/]+/[^/]+)/actions/runners/(registration-token|remove-token|generate-jitconfig)$"
+    r"|^(/orgs/[^/]+|/repos/[^/]+/[^/]+)/secret-scanning/alerts(/[^/]+)?$")
+
+
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+
+
+def _scrub(v: str) -> str:
+    return _EMAIL.sub("[email withheld]", v)
 
 
 def redact(o: Any) -> Any:
@@ -64,6 +77,8 @@ def redact(o: Any) -> Any:
         return out
     if isinstance(o, list):
         return [redact(v) for v in o]
+    if isinstance(o, str):
+        return _scrub(o)  # e-mail addresses inside free text (commit trailers, logs)
     return o
 
 
@@ -73,8 +88,29 @@ def _message(resp: httpx.Response) -> str:
     except ValueError:
         return "GitHub returned HTTP %d" % resp.status_code
     if isinstance(body, dict) and body.get("message"):
-        return str(body["message"])[:300]
+        msg = str(body["message"])
+        errs = body.get("errors")
+        if isinstance(errs, list) and errs:  # validation details: which field and why
+            parts = []
+            for e in errs[:5]:
+                parts.append(", ".join(f"{k}={e[k]}" for k in ("resource", "field", "code", "message") if isinstance(e, dict) and e.get(k)) if isinstance(e, dict) else str(e))
+            msg += " (" + "; ".join(parts) + ")"
+        return msg[:400]
     return "GitHub returned HTTP %d" % resp.status_code
+
+
+MAX_PER_PAGE = 50
+_NEXT = re.compile(r'<([^>]+)>\s*;\s*rel="next"')
+
+
+def _next_params(resp: httpx.Response) -> dict[str, str] | None:
+    """Query of the Link rel=next URL (page=..., or the cursor for before/after paging)."""
+    m = _NEXT.search(resp.headers.get("Link", ""))
+    if not m:
+        return None
+    from urllib.parse import parse_qsl, urlsplit
+    q = dict(parse_qsl(urlsplit(m.group(1)).query))
+    return {k: v for k, v in q.items() if k in ("page", "after", "before", "cursor", "since")} or None
 
 
 class GeneratedClient:
@@ -121,12 +157,17 @@ class GeneratedClient:
 
     async def request(self, method: str, path: str, **kw: Any) -> Any:
         self._check_scope(path, method)
-        return await self._send(method, path, **kw)
+        return await self._send(method, path, reveal=bool(_REVEAL.match(path)) and method in ("GET", "POST"), **kw)
 
     async def _send(self, method: str, path: str, *, params=None, json_body=None, headers=None, form_body=None,
-                    multipart_body=None, content=None, content_type=None, **_unused: Any) -> Any:
+                    multipart_body=None, content=None, content_type=None, reveal: bool = False, **_unused: Any) -> Any:
         if not path.startswith("/"):
             raise GitHubError(400, "Invalid path")
+        if params and params.get("per_page") is not None:
+            try:
+                params = {**params, "per_page": max(1, min(int(params["per_page"]), MAX_PER_PAGE))}
+            except (TypeError, ValueError):
+                pass
         hdrs = {
             "Authorization": f"Bearer {self._token}",
             "Accept": "application/vnd.github+json",
@@ -144,14 +185,16 @@ class GeneratedClient:
             kw["content"] = content.encode() if isinstance(content, str) else content
             if content_type:
                 hdrs["Content-Type"] = content_type
-        read = method == "GET" and not _unused.get("side_effect")
+        read = (method == "GET" or bool(_unused.get("read_only"))) and not _unused.get("side_effect")
         timeout = httpx.Timeout(connect=10.0, read=60.0, write=60.0, pool=60.0)
         for attempt in range(MAX_RETRIES + 1):
             try:
                 async with httpx.AsyncClient(base_url=self._base_url, timeout=timeout) as http:
                     resp = await http.request(method, path, **kw)
             except httpx.HTTPError as exc:
-                if not read or attempt == MAX_RETRIES:
+                if not read:
+                    raise WriteOutcomeError(599, "network error or timeout (%s)" % type(exc).__name__, True) from exc
+                if attempt == MAX_RETRIES:
                     raise GitHubError(599, "Network error calling GitHub (%s)" % type(exc).__name__) from exc
                 await asyncio.sleep(self._backoff(attempt))
                 continue
@@ -159,12 +202,27 @@ class GeneratedClient:
             if st == 302 and method == "GET" and _FOLLOW.match(path):
                 return await self._follow(resp.headers.get("Location", ""), timeout)
             if 300 <= st < 400:
+                if not read:
+                    raise WriteOutcomeError(st, "HTTP %d redirect, not followed" % st, True)
                 raise GitHubError(st, "GitHub answered with a redirect that is not followed for this endpoint")
             if st < 400:
-                return self._body(resp)
-            if (st == 429 or (read and st >= 500)) and attempt < MAX_RETRIES:
+                if not read and st not in (202, 204):
+                    if not resp.content.strip():
+                        raise WriteOutcomeError(st, "empty response", True)
+                    if "json" not in resp.headers.get("content-type", "json"):
+                        raise WriteOutcomeError(st, "response is not JSON", True)
+                    try:
+                        resp.json()
+                    except ValueError as exc:
+                        raise WriteOutcomeError(st, "response is not JSON", True) from exc
+                return self._body(resp, resp if method == "GET" else None, reveal)
+            if read and (st == 429 or st >= 500) and attempt < MAX_RETRIES:  # a change is sent once
                 await asyncio.sleep(self._delay(resp, attempt))
                 continue
+            if not read and st == 429:
+                raise WriteOutcomeError(429, "rate limited", False)
+            if not read and st >= 500:
+                raise WriteOutcomeError(st, "HTTP %d from GitHub" % st, True)
             raise GitHubError(st, _message(resp))
         raise GitHubError(599, "Exhausted retries calling GitHub")
 
@@ -205,19 +263,31 @@ class GeneratedClient:
                 return redact(json.loads(text))
             except ValueError:
                 pass
-        out: dict[str, Any] = {"text": text[:MAX_TEXT]}
+        out: dict[str, Any] = {"text": _scrub(text[:MAX_TEXT])}
         if truncated or len(text) > MAX_TEXT:
             out["truncated"] = True
         return out
 
     @staticmethod
-    def _body(resp: httpx.Response) -> Any:
+    def _body(resp: httpx.Response, paged: httpx.Response | None = None, reveal: bool = False) -> Any:
+        out = GeneratedClient._body_plain(resp, reveal)
+        nxt = _next_params(paged) if paged is not None else None
+        if nxt:
+            more = "More results exist: call again with the same arguments and " + ", ".join(f"{k}={v}" for k, v in nxt.items()) + "."
+            if isinstance(out, list):
+                return {"items": out, "_more": more}
+            if isinstance(out, dict):
+                return {**out, "_more": more}
+        return out
+
+    @staticmethod
+    def _body_plain(resp: httpx.Response, reveal: bool = False) -> Any:
         if resp.status_code == 204 or not resp.content:
             return {}
         if "json" not in resp.headers.get("content-type", "json"):
-            return {"content_type": resp.headers.get("content-type", ""), "text": resp.text[:MAX_TEXT]}
+            return {"content_type": resp.headers.get("content-type", ""), "text": _scrub(resp.text[:MAX_TEXT])}
         try:
-            return redact(resp.json())
+            return resp.json() if reveal else redact(resp.json())
         except ValueError:
             return {"text": resp.text[:MAX_TEXT]}
 
@@ -246,6 +316,16 @@ async def guard(op, kw, client):
     bad = _body_violation(kw.get("body"), client.org.lower(), exempt)
     if bad:
         return deny(f"body field '{bad}' must refer to the organization this connection is bound to")
+    for p in op["params"]:  # an e-mail address as a filter would reveal the withheld address of a commit author
+        if p["loc"] == "query" and p["wire"] in ("author", "committer") and "@" in str(kw.get(p["py"]) or ""):
+            return error_envelope("invalid_argument", f"{p['wire']} must be a GitHub login, not an e-mail address")
+    if op["path"].startswith("/search/"):  # qualifiers of q: another owner's repos, or a withheld e-mail address
+        q = str(kw.get("q") or "")
+        quals = list(re.finditer(r"(?i)(?:^|[\s(])(org|user|repo|owner):\"?([^\s\"]+)", q))
+        if any(m.group(2).split("/")[0].lower() != client.org.lower() for m in quals) or not quals:
+            return deny("a search must be limited with org:, user: or repo: qualifiers naming the organization this connection is bound to")
+        if re.search(r"(?i)(author-email|committer-email|in:email|email:)|[^\s]@[^\s]+\.[a-z]", q):
+            return error_envelope("invalid_argument", "e-mail addresses cannot be used in a search")
     account_scope = op["path"].startswith(("/user/", "/users/"))
     for p in op["params"]:
         if p["loc"] != "path" or kw.get(p["py"]) is None:

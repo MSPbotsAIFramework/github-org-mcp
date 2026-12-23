@@ -119,8 +119,6 @@ def _args(op):
     a = {p["py"]: _val(p) for p in op["params"]}
     if op["body"]:
         a["body"] = _body(op)
-    if op["cls"] in ("write", "high_risk"):
-        a["confirm"] = True
     return a
 
 
@@ -228,9 +226,7 @@ async def test_gating_and_meta(name):
         assert "unauthorized" in _text(await app.call_tool(name, _args(op)))
         app2 = _app(grant=lambda n: n == name)
         if op["cls"] in ("write", "high_risk"):
-            a = _args(op)
-            a["confirm"] = False
-            assert "invalid_argument" in _text(await app2.call_tool(name, a))
+            assert "confirm" not in (await _get_tool(app2, name)).parameters["properties"]
         # grant for a different tool must not unlock this one
         app3 = _app(grant=lambda n: n != name)
         assert "unauthorized" in _text(await app3.call_tool(name, _args(op)))
@@ -247,8 +243,12 @@ async def test_error_envelope(name):
             mock.route(method=op["method"], path=_expected_path(op)).mock(
                 return_value=httpx.Response(status, json={"message": "boom"}))
             data = json.loads(_text(await app.call_tool(name, _args(op))))
+        change = op["cls"] in ("write", "high_risk")
+        if change and status == 500:
+            code = "outcome_unknown"  # a change that ends unclearly may have been executed
         assert data["error"]["code"] == code and data["error"]["http_status"] == status
-        assert data["error"]["retryable"] is (status != 404 and (op["method"] == "GET" or False) and op["cls"] not in ("write", "high_risk"))
+        # reads retry 429/5xx but still report them as retryable; a change is retryable only after a 429 (not executed)
+        assert data["error"]["retryable"] is (status == 429 or (status == 500 and not change))
 
 
 @pytest.mark.asyncio
@@ -268,7 +268,7 @@ async def test_network_error_returns_envelope(monkeypatch, exc_cls):
             continue
         seen.add(write)
         data = json.loads(_text(await app.call_tool(op["name"], _args(op))))
-        assert data["error"]["code"] == "upstream_error"
+        assert data["error"]["code"] == ("outcome_unknown" if write else "upstream_error")
         assert data["error"]["retryable"] is (not write)
     assert seen == {True, False}
 

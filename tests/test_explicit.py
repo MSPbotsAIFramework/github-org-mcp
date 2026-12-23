@@ -15,7 +15,7 @@ from github_org_mcp.tools.generated_ops import OPS
 
 OPEN = {explicit.HEADER: "1"}
 CREDS = {"X-GitHub-Token": "gho_test", "X-GitHub-Org": "acme"}
-READ = {op["name"] for op in OPS if op["cls"] == "read"}
+ALL = {op["name"] for op in OPS}
 PROBE = "github_meta_get"
 
 
@@ -57,7 +57,7 @@ async def test_listed_only_with_the_header(rpc):
     before = tools(rpc("tools/list"))
     after = tools(rpc("tools/list", headers=OPEN))
     new = set(after) - set(before)
-    assert new == READ and new
+    assert new == ALL and new
     assert all(after[n]["_meta"][explicit.MARK] is True for n in new)
     assert {n: after[n] for n in before} == before
     plain = {t.name for t in await create_mcp_server(Settings(auth_mode="gateway")).list_tools()}  # as built without any grant
@@ -75,13 +75,15 @@ def test_a_generated_tool_is_refused_without_the_header(rpc):
 
 
 @pytest.mark.parametrize("cls", ["write", "high_risk", "restricted_read"])
-def test_the_header_does_not_open_writes_or_secrets(rpc, cls):
+def test_the_header_is_needed_for_every_class(rpc, cls):
     names = [op["name"] for op in OPS if op["cls"] == cls]
     assert names
-    for name in names[:300]:  # the table has over a thousand of them; 300 distinct tools per class are probed
-        assert rpc("tools/call", {"name": name, "arguments": {"confirm": True}}, OPEN)["isError"]
+    for name in names[:100]:  # no header: not listed, refused like an unknown tool, nothing sent
+        refused = rpc("tools/call", {"name": name, "arguments": {}})
+        assert refused["isError"] and "Unknown tool" in refused["content"][0]["text"]
     assert not rpc.sent
-    assert not set(names) & set(tools(rpc("tools/list", headers=OPEN)))
+    assert not set(names) & set(tools(rpc("tools/list")))
+    assert set(names) <= set(tools(rpc("tools/list", headers=OPEN)))
 
 
 def test_production_entry_passes_the_gate(monkeypatch):

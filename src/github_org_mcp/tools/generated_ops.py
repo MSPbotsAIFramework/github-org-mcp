@@ -44708,3 +44708,93 @@ OPS = [{'name': 'github_meta_root',
   'params': [],
   'body': None,
   'oid': 'meta/get-zen'}]
+
+
+# ---- review of the generated tools (T-725) ----
+import re as _re
+
+# Keys never returned, at any depth (matched on the lower-cased key; separators optional so snake, camel,
+# hyphen and spaced forms all match). Flags such as has_/is_ are kept.
+DROP_PATTERN = (
+    r"^(?!(has|is|needs)[_\s-])(?:.*(?:"
+    r"password|passwd|passphrase|secret(?![_\s-]?scanning)|token|private[_\s-]?key|signing[_\s-]?key|api[_\s-]?key|ssh[_\s-]?key"
+    r"|deploy[_\s-]?key|encrypted|credential|e[_\s-]?mail|phone|mobile"
+    r"|cost|price|pricing|revenue|margin|budget|amount|spend|rate[_\s-]?card|per[_\s-]?minute|billing[_\s-]?rate"
+    r"|custom[_\s-]?field|issue[_\s-]?field|request[_\s-]?body|connection[_\s-]?string"
+    r").*|(?:.*[_\s-])?(?:logs?|scripts?|commands?|traces?|payloads?)(?:[_\s-].*)?)$"
+)
+UNTESTED = True
+PAGING_PARAMS = (("per_page", "page"),)
+READ_POST_KWARGS = {"read_only": True}  # POST reads (markdown rendering) are safe to repeat
+
+# Operations that hand out file content or request payloads are plain reads in the spec but are held back here.
+_HOLD = _re.compile(
+    r"^/repos/\{owner\}/\{repo\}/(contents/\{path\}|readme(/\{dir\})?|git/blobs/\{file_sha\}|actions/organization-variables)$"
+    r"|^/agents/repos/\{owner\}/\{repo\}/organization-variables$|^/repos/\{owner\}/\{repo\}/agents/organization-variables$"
+    r"|^/app/hook/deliveries/\{delivery_id\}$|^/search/users$")
+for _o in OPS:
+    if _o["cls"] == "read" and _HOLD.match(_o["path"]):
+        _o["cls"] = "restricted_read"
+    for _p in _o["params"]:
+        if _p["wire"] == "per_page":
+            _p["desc"] = "Results per page (1-50, default 30). When more exist the answer says how to fetch the next page."
+        elif _p["wire"] == "page":
+            _p["desc"] = "Page number, starting at 1."
+
+
+def _path_param(name, desc):
+    return {"name": name, "loc": "path", "py": name, "wire": name, "req": True, "type": "string", "desc": desc,
+            "enum": None, "item": None, "csv": False}
+
+
+# Operations missing from the generated list: they hand out a runner registration / removal token or a JIT runner
+# configuration in plain text (SECRET_TOOLS below). Each one creates a new short-lived credential and changes nothing else.
+for _scope, _where, _pp, _noun in (
+        ("org", "/orgs/{org}", [_path_param("org", "The organization name. The name is not case sensitive.")], "an organization"),
+        ("repo", "/repos/{owner}/{repo}", [_path_param("owner", "The account owner of the repository. The name is not case sensitive."),
+                                           _path_param("repo", "The name of the repository without the `.git` extension. The name is not case sensitive.")], "a repository")):
+    for _what, _slug, _title, _doc in (
+            ("registration_token", "registration-token", "Create a registration token for %s",
+             "Returns a token (valid for one hour) that registers a new self-hosted runner."),
+            ("remove_token", "remove-token", "Create a remove token for %s",
+             "Returns a token (valid for one hour) that removes a self-hosted runner from its host."),
+            ("jitconfig", "generate-jitconfig", "Create a configuration for a just-in-time runner for %s",
+             "Returns the encoded JIT configuration that starts a single-use self-hosted runner.")):
+        _jit = _what == "jitconfig"
+        OPS.append({
+            "name": "github_actions_%s_for_%s" % ({"registration_token": "create_registration_token", "remove_token": "create_remove_token",
+                                                    "jitconfig": "generate_runner_jitconfig"}[_what], _scope),
+            "cls": "high_risk", "method": "POST", "path": _where + "/actions/runners/" + _slug,
+            "oid": "actions/%s-for-%s" % ({"registration_token": "create-registration-token", "remove_token": "create-remove-token",
+                                           "jitconfig": "generate-runner-jitconfig"}[_what], _scope),
+            "summary": (_title % _noun) + ". " + _doc + " Needs admin access to the " + ("organization" if _scope == "org" else "repository") + ".",
+            "params": [dict(p) for p in _pp],
+            "body": ({"kind": "json", "ct": "application/json", "req": True,
+                      "desc": "JSON object with fields: name* (runner name), runner_group_id* (integer), labels* (array of strings, 1-100), work_folder (* = required)"}
+                     if _jit else None),
+        })
+
+SECRET_TOOLS = frozenset((
+    "github_actions_create_registration_token_for_org", "github_actions_create_registration_token_for_repo",
+    "github_actions_create_remove_token_for_org", "github_actions_create_remove_token_for_repo",
+    "github_actions_generate_runner_jitconfig_for_org", "github_actions_generate_runner_jitconfig_for_repo",
+    # the alert carries the leaked secret itself
+    "github_secret_scanning_list_alerts_for_org", "github_secret_scanning_list_alerts_for_repo", "github_secret_scanning_get_alert",
+))
+
+
+def _effect(o):
+    """What a change does and whether it can be undone, from its method (shown in the tool description)."""
+    m = o["method"]
+    if m == "POST" and _re.match(r"(delete|remove|revoke|purge|unstack|cancel)", (o["summary"] or "").lower()):
+        m = "DELETE"
+    if o["name"] in SECRET_TOOLS:
+        return "Effect: creates a new credential; it expires by itself and nothing else changes."
+    if m == "DELETE":
+        return "Effect: deletes or removes this in GitHub; this tool cannot restore it (some items can be restored in GitHub itself within a limited time, otherwise recreate or re-add it by hand)."
+    if m in ("PUT", "PATCH"):
+        return "Effect: replaces the current values of what it targets with the ones sent; the old values are not kept, so note them first if you may need them back."
+    return "Effect: creates something or starts an action in GitHub; sending it again may create a duplicate, and undoing it takes a separate delete or revert."
+
+
+EFFECTS = {_o["name"]: _effect(_o) for _o in OPS if _o["cls"] in ("write", "high_risk")}
