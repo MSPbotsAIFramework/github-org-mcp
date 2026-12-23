@@ -382,3 +382,55 @@ async def test_pull_head_from_foreign_fork_into_bound_repo_allowed(monkeypatch):
     rec = _Rec()
     out = await _call(monkeypatch, rec, op["name"], {"owner": ORG, "repo": "r", "body": {"head": "rival-co:feature", "base": "main", "title": "t"}, "confirm": True})
     assert "unauthorized" not in out and rec.calls == [("POST", f"/repos/{ORG}/r/pulls")]
+
+
+# ---- QA return: public keys, label/topic search, 202/204 write outcomes ----
+def test_redact_still_blanks_key_without_reveal():
+    assert redact({"key_id": "1", "key": "abc"})["key"] == "[redacted]"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name,args", [
+    ("github_actions_get_org_public_key", {"org": ORG}),
+    ("github_dependabot_get_repo_public_key", {"owner": ORG, "repo": "r"}),
+    ("github_actions_get_environment_public_key", {"owner": ORG, "repo": "r", "environment_name": "prod"}),
+    ("github_codespaces_get_public_key_for_authenticated_user", {}),
+    ("github_private_registries_get_org_public_key", {"org": ORG}),
+])
+async def test_public_key_answers_keep_key(monkeypatch, name, args):
+    def h(req):
+        return httpx.Response(200, json={"key_id": "568250167242549743", "key": "Zm9vYmFyLXB1YmxpYy1rZXk="})
+    out = await _call(monkeypatch, h, name, args)
+    assert "Zm9vYmFyLXB1YmxpYy1rZXk=" in out and "redacted" not in out and "withheld" not in out
+
+
+@pytest.mark.asyncio
+async def test_search_topics_needs_no_qualifier_and_labels_check_repo_owner(monkeypatch):
+    seen = []
+
+    def h(req):
+        seen.append(req.url.path)
+        if req.url.path.startswith("/repositories/"):
+            return httpx.Response(200, json={"owner": {"login": ORG if req.url.path.endswith("/7") else "rival-co"}})
+        return httpx.Response(200, json={"total_count": 0, "items": []})
+    out = await _call(monkeypatch, h, "github_search_topics", {"q": "python"})
+    assert "unauthorized" not in out and "/search/topics" in seen
+    out = await _call(monkeypatch, h, "github_search_labels", {"repository_id": 7, "q": "bug"})
+    assert "unauthorized" not in out and "/search/labels" in seen
+    seen.clear()
+    out = await _call(monkeypatch, h, "github_search_labels", {"repository_id": 8, "q": "bug"})
+    assert "unauthorized" in out and "/search/labels" not in seen
+    out = await _call(monkeypatch, h, "github_search_topics", {"q": "a@b.com"})
+    assert "e-mail" in out
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,body,ok", [(204, None, True), (202, None, False), (200, None, False), (201, None, False), (202, {"id": 1}, True)])
+async def test_write_empty_2xx_is_unknown_only_204_succeeds(monkeypatch, status, body, ok):
+    def h(req):
+        return httpx.Response(status, json=body) if body is not None else httpx.Response(status)
+    out = await _call(monkeypatch, h, "github_users_block", {"username": ORG})
+    if ok:
+        assert "outcome_unknown" not in out and "check" not in out.lower().split("ok")[0]
+    else:
+        assert "outcome_unknown" in out or "may" in out

@@ -177,7 +177,7 @@ async def test_write_4xx_shows_vendor_reason(monkeypatch):
 async def test_delete_204_is_success_and_post_with_body_returned(monkeypatch):
     op = _op("DELETE", "/repos/{owner}/{repo}/labels/{name}")
     out, _ = await _run(monkeypatch, lambda r: httpx.Response(204), op, {"owner": ORG, "repo": "r", "name": "bug"})
-    assert json.loads(out) == {}
+    assert json.loads(out) == {"ok": True}
     out, _ = await _run(monkeypatch, lambda r: httpx.Response(201, json={"number": 5, "email": "x@y.z"}), WRITE, ARGS)
     assert json.loads(out) == {"number": 5}
 

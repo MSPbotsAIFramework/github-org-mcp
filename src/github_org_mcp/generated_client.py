@@ -52,10 +52,13 @@ _SECRET_KEY = re.compile(
 _SAFE_KEY = re.compile(r"^(has_|is_|needs_)|(_masked|_required|_state|_protected|_set|_url|_type|_at|_name|_id)$", re.IGNORECASE)
 REDACTED = "[redacted]"
 # Operations whose whole purpose is to hand out a token or the leaked secret of an alert: their answer is returned as is
-# (the tools are listed in SECRET_TOOLS and say so in their description).
+# (the tools are listed in SECRET_TOOLS and say so in their description). The *public-key answers hold only a public key and its id.
 _REVEAL = re.compile(
     r"^(/orgs/[^/]+|/repos/[^/]+/[^/]+)/actions/runners/(registration-token|remove-token|generate-jitconfig)$"
-    r"|^(/orgs/[^/]+|/repos/[^/]+/[^/]+)/secret-scanning/alerts(/[^/]+)?$")
+    r"|^(/orgs/[^/]+|/repos/[^/]+/[^/]+)/secret-scanning/alerts(/[^/]+)?$"
+    r"|^(/orgs/[^/]+|/repos/[^/]+/[^/]+|/user)/(actions|dependabot|codespaces|agents)/secrets/public-key$"
+    r"|^/repos/[^/]+/[^/]+/environments/[^/]+/secrets/public-key$"
+    r"|^/orgs/[^/]+/private-registries/public-key$")
 
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
@@ -146,6 +149,15 @@ class GeneratedClient:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": GITHUB_API_VERSION}
 
+    async def repo_owner_of_id(self, repo_id: str) -> str | None:
+        from urllib.parse import quote
+        try:
+            async with httpx.AsyncClient(base_url=self._base_url, timeout=httpx.Timeout(30.0)) as http:
+                r = await http.get(f"/repositories/{quote(str(repo_id), safe='')}", headers=self._headers())
+            return (r.json().get("owner") or {}).get("login") if r.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return None
+
     async def login_of_id(self, user_id: str) -> str | None:
         from urllib.parse import quote
         try:
@@ -206,7 +218,9 @@ class GeneratedClient:
                     raise WriteOutcomeError(st, "HTTP %d redirect, not followed" % st, True)
                 raise GitHubError(st, "GitHub answered with a redirect that is not followed for this endpoint")
             if st < 400:
-                if not read and st not in (202, 204):
+                if not read and st == 204:
+                    return {"no_content": True}
+                if not read:
                     if not resp.content.strip():
                         raise WriteOutcomeError(st, "empty response", True)
                     if "json" not in resp.headers.get("content-type", "json"):
@@ -322,7 +336,15 @@ async def guard(op, kw, client):
     if op["path"].startswith("/search/"):  # qualifiers of q: another owner's repos, or a withheld e-mail address
         q = str(kw.get("q") or "")
         quals = list(re.finditer(r"(?i)(?:^|[\s(])(org|user|repo|owner):\"?([^\s\"]+)", q))
-        if any(m.group(2).split("/")[0].lower() != client.org.lower() for m in quals) or not quals:
+        if op["path"] == "/search/topics":  # public topic catalogue: nothing of the organization in it
+            quals = []
+        elif op["path"] == "/search/labels":  # scoped by repository_id instead of a qualifier
+            owner = await client.repo_owner_of_id(kw.get("repository_id"))
+            if owner is None or owner.lower() != client.org.lower():
+                return deny("repository_id must be a repository of the organization this connection is bound to")
+            quals = []
+        if any(m.group(2).split("/")[0].lower() != client.org.lower() for m in quals) or (
+                not quals and op["path"] not in ("/search/topics", "/search/labels")):
             return deny("a search must be limited with org:, user: or repo: qualifiers naming the organization this connection is bound to")
         if re.search(r"(?i)(author-email|committer-email|in:email|email:)|[^\s]@[^\s]+\.[a-z]", q):
             return error_envelope("invalid_argument", "e-mail addresses cannot be used in a search")
