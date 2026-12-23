@@ -97,7 +97,7 @@ class GitHubClient:
         st = resp.status_code
         if st == 429:
             raise WriteOutcomeError(429, "rate limited", False)
-        if st >= 500 or 300 <= st < 400:
+        if st >= 500 or st == 408 or 300 <= st < 400:
             raise WriteOutcomeError(st, "HTTP %d" % st, True)
         self._raise_for_status(resp)
         if st == 204:

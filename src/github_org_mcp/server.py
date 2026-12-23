@@ -121,7 +121,7 @@ def create_mcp_server(settings: Settings, check_grant=None) -> FastMCP:
             return (
                 "Error: Missing GitHub credentials.\n\n"
                 "Set the required environment variables (env mode):\n"
-                "  GITHUB_TOKEN=your_oauth_access_token\n"
+                "  GITHUB_TOKEN=your_access_token\n"
                 "  GITHUB_ORG=your_org_slug\n\n"
                 "Or use gateway mode (per-request credentials):\n"
                 f"  AUTH_MODE=gateway\n"
